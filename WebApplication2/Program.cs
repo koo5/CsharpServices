@@ -28,12 +28,6 @@ if (app.Environment.IsDevelopment())
 }
 
 
-app.Logger.LogError(		"test error from Program.cs");
-app.Logger.LogWarning(		"test warn from Program.cs");
-app.Logger.LogInformation(	"test info from Program.cs");
-app.Logger.LogDebug(		"test debug from Program.cs");
-app.Logger.LogTrace(		"test trace from Program.cs");
-
 RdfTemplate.Tw = Console.Out;
 
 
@@ -70,8 +64,7 @@ app.MapPost("/xlsx_to_rdf", ([FromBody] xlsx_to_rdfRpcRequest rrr) =>
 			return new RpcReply (null, "failed to resave file");
 		}
         
-        RdfTemplate t = null;      
-		t = new RdfTemplate(w, new Uri(rrr.root));	
+        var t = new RdfTemplate(w, new Uri(rrr.root));
         
         if (!t.ExtractSheetGroupData(""))
             return new RpcReply (null, t.Alerts );
@@ -139,7 +132,7 @@ internal record RpcReply(string? result, string? error){}
 
 public class UriRelationshipErrorHandler : RelationshipErrorHandler
 {
-    public override string Rewrite(Uri partUri, string id, string uri)
+    public override string Rewrite(Uri partUri, string? id, string? uri)
     {
         return "http://link-invalid.example.com";
     }

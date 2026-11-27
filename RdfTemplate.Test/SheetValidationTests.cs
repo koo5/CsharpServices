@@ -5,6 +5,15 @@ namespace CsharpServices.Test;
 public class SheetValidationTests
 {
     [Fact]
+    public void ExtractionReportsMissingSheetGroupInsteadOfDereferencingNull()
+    {
+        using var f = new TemplateFixture();
+        var template = new LodgeiT.RdfTemplate(f.Workbook);
+        Assert.False(template.ExtractSheetGroupData(TemplateFixture.Schema()));
+        Assert.Contains("sheet-group template must be supplied", template.Alerts);
+    }
+
+    [Fact]
     public void ReportsMissingRequiredSheet()
     {
         using var f = new TemplateFixture();

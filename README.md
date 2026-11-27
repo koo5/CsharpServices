@@ -16,6 +16,7 @@ Rebuild after editing source files. Dependency restoration is cached separately.
 The `test` target uses the same pinned .NET SDK image as the service build and
 returns a nonzero exit code if compilation or any test fails. The final runtime
 image remains the default Docker build target; it publishes only the service.
+Both projects treat compiler and package warnings as errors.
 
 Pass `dotnet test` options to select a configuration or subset:
 

@@ -40,10 +40,10 @@ namespace LodgeiT
         // this is really a matter of C# or dotnet version, but anyway
         public WeakReference parent;
 #else
-        private WeakReference<C> parent;
+        private WeakReference<C>? parent;
 #endif
-        public static C root;
-        public static C current_context;
+        public static C? root;
+        public static C? current_context;
         private string value;
         private List<C> items = new List<C>();
 
@@ -140,15 +140,14 @@ namespace LodgeiT
             }
             else
             {
-                C p;
-
 #if !OOXML
-                p = (C)parent.Target;
+                C p = (C)parent.Target;
                 bool GotParent = p != null;
-#else
-                bool GotParent = parent.TryGetTarget(out p);
-#endif
                 Debug.Assert(GotParent);
+#else
+                if (parent == null || !parent.TryGetTarget(out var p))
+                    throw new InvalidOperationException("The parent execution context is no longer available.");
+#endif
                 //p.items.Remove(this);
                 C.current_context = p;
             }
@@ -242,9 +241,9 @@ namespace LodgeiT
     }
     public class RdfSheetEntry
     {
-        public Pos _pos;
+        public Pos? _pos;
         public INode _obj;
-        public RdfSheetEntry(INode obj, Pos pos)
+        public RdfSheetEntry(INode obj, Pos? pos)
         {
             if (pos != null)
                 _pos = pos.Clone();
@@ -275,16 +274,21 @@ namespace LodgeiT
         // the sheet currently being read or populated:
 #if !OOXML
         private Worksheet _sheet;
+        private Worksheet Sheet => _sheet;
         Excel.Application _app;
 #else
         private IXLWorksheet? _sheet;
+        private IXLWorksheet Sheet => _sheet ??
+            throw new InvalidOperationException("No worksheet is selected.");
         XLWorkbook _app;
 #endif
 
         private readonly bool _isFreshSheet = true;
-        private INode _sheetsGroupTemplateUri;
+        private INode? _sheetsGroupTemplateUri;
+        private INode SheetsGroupTemplate => _sheetsGroupTemplateUri ??
+            throw new RdfTemplateError("A sheet-group template must be supplied.");
         public string Alerts = "";
-        public static TextWriter Tw;
+        public static TextWriter Tw = Console.Out;
         
         // This is the main graph used throughout the lifetime of RdfTemplate. It is populated either with RdfTemplates.n3, or with response.n3. response.n3 contains also the templates, because they are sent with the request. We should maybe only send the data that user fills in, but this works:
         protected Graph _g;
@@ -373,6 +377,9 @@ namespace LodgeiT
             _sheetsGroupTemplateUri = _g.CreateUriNode(sheetsTemplateUri);
         }
 
+#endif
+#if OOXML
+        [MemberNotNull(nameof(_g), nameof(_rg))]
 #endif
         private void Init()
         {
@@ -465,14 +472,16 @@ namespace LodgeiT
 #endif
             LoadTemplates(rdf_templates);
 
-            if (MaybeGetObject(_sheetsGroupTemplateUri, u("excel:has_sheet_instances")) == null)
+            if (MaybeGetObject(SheetsGroupTemplate, u("excel:has_sheet_instances")) == null)
             {
-                C c1 = push("create sheets from template {0}", _sheetsGroupTemplateUri);
-                foreach (INode sheet_type in GetListItems(_sheetsGroupTemplateUri, "excel:sheets"))
+                C c1 = push("create sheets from template {0}", SheetsGroupTemplate);
+                foreach (INode sheet_type in GetListItems(SheetsGroupTemplate, "excel:sheets"))
                 {
                     C c2 = push("create sheet {0}", sheet_type);
                     string name = SheetNameFromSheetTypeRoot(sheet_type);
                     _sheet = NewWorksheet(name, false);
+                    if (_sheet == null)
+                        return false;
                     var template = GetObject(sheet_type, "excel:root");
                     WriteFirstRow(sheet_type);
                     WriteData(template, null);
@@ -483,8 +492,8 @@ namespace LodgeiT
             }
             else
             {
-                C c1 = push("create sheets from example {0}", _sheetsGroupTemplateUri);
-                foreach (INode example_sheet_info in GetListItems(_sheetsGroupTemplateUri, "excel:has_sheet_instances"))
+                C c1 = push("create sheets from example {0}", SheetsGroupTemplate);
+                foreach (INode example_sheet_info in GetListItems(SheetsGroupTemplate, "excel:has_sheet_instances"))
                 {
                     INode sheet_decl = GetObject(example_sheet_info, "excel:sheet_instance_has_sheet_type");
                     string sheet_name = GetSheetNamePrefix(sheet_decl);
@@ -515,11 +524,11 @@ namespace LodgeiT
         private void AuoFit()
 #if !OOXML
         {
-            _sheet.Columns.AutoFit();
+            Sheet.Columns.AutoFit();
         }
 #else
         {
-            _sheet.Columns().AdjustToContents();
+            Sheet.Columns().AdjustToContents();
         }
 #endif
         
@@ -531,7 +540,7 @@ namespace LodgeiT
             return c;
         }
     
-        private C push(string format, params object[] args)
+        private C push(string format, params object?[] args)
         {
             return push(String.Format(format, args));
         }
@@ -539,8 +548,8 @@ namespace LodgeiT
         
         private bool CreateRdfEndpointRequestFromSheetGroupData()
         {
-            C c = push("find worksheets relevant for {0} and generate structured data", _sheetsGroupTemplateUri);
-            IEnumerable<INode> known_sheets = GetListItems(_sheetsGroupTemplateUri, "excel:sheets");
+            C c = push("find worksheets relevant for {0} and generate structured data", SheetsGroupTemplate);
+            IEnumerable<INode> known_sheets = GetListItems(SheetsGroupTemplate, "excel:sheets");
             var extracted_instances_by_sheet_type = new Dictionary<INode, IList<SheetInstanceData>>();
             if (!ExtractDataInstances(known_sheets, ref extracted_instances_by_sheet_type))
                 return false;
@@ -602,16 +611,16 @@ namespace LodgeiT
 
         private bool ScanSheet(IEnumerable<INode> known_sheets, Dictionary<INode, IList<SheetInstanceData>> extracted_instances_by_sheet_type)
         {
-            C c = push("scan sheet '{0}'", _sheet.Name);
+            C c = push("scan sheet '{0}'", Sheet.Name);
             if (GetCellValueAsString2(new Pos { col = 'A', row = 1 }).ToLower() != "sheet type:")
             {
-                c.pop("sheet '{0}' does not have sheet type header", _sheet.Name);
+                c.pop("sheet '{0}' does not have sheet type header", Sheet.Name);
                 return true;
             }
 
             string sheet_type_uri_string = GetCellValueAsString2(new Pos { col = 'B', row = 1 });
             INode sheet_type_uri = _g.CreateUriNode(new Uri(sheet_type_uri_string));
-            c.log("sheet '{0}' has sheet type: '{0}'", _sheet.Name, sheet_type_uri);
+            c.log("sheet '{0}' has sheet type: '{0}'", Sheet.Name, sheet_type_uri);
             
             if (!known_sheets.Contains(sheet_type_uri))
             {
@@ -619,18 +628,18 @@ namespace LodgeiT
                 return false; //die
             }
 
-            INode record_instance = null;
+            INode? record_instance = null;
             INode sheet_template = GetObject(sheet_type_uri, u("excel:root"));
                 
-            if (!ExtractRecordByTemplate(sheet_template, ref record_instance))
+            if (!ExtractRecordByTemplate(sheet_template, ref record_instance) || record_instance == null)
                 return false; //die
             
             Assert(_g, record_instance, u("excel:sheet_type"), sheet_type_uri);
             
-            // todo as defaultdict: extracted_instances_by_sheet_type[sheet_type_uri].Add(new SheetInstanceData(_sheet.Name, record_instance));
+            // todo as defaultdict: extracted_instances_by_sheet_type[sheet_type_uri].Add(new SheetInstanceData(Sheet.Name, record_instance));
             if (!extracted_instances_by_sheet_type.ContainsKey(sheet_type_uri))
                 extracted_instances_by_sheet_type[sheet_type_uri] = new List<SheetInstanceData>();
-            extracted_instances_by_sheet_type[sheet_type_uri].Add(new SheetInstanceData(_sheet.Name, record_instance));
+            extracted_instances_by_sheet_type[sheet_type_uri].Add(new SheetInstanceData(Sheet.Name, record_instance));
 
             c.pop();
             return true;
@@ -676,14 +685,14 @@ namespace LodgeiT
         // works without losing information; we inline the alert build.
         private bool FailReturn(Exception e)
         {
-            Alerts = "during:\n" + C.root.PrettyString();
+            Alerts = "during:\n" + C.root?.PrettyString();
             Alerts += "\nerror:\n" + e.Message;
             return false;
         }
 
         private void PopulateAlertsFromTrace(RdfTemplateError e)
         {
-            Alerts = "during:\n" + C.root.PrettyString();
+            Alerts = "during:\n" + C.root?.PrettyString();
         }
         
         private bool GetMultipleSheetsAllowed(INode sheet_decl) 
@@ -742,7 +751,7 @@ namespace LodgeiT
                 WriteFirstRow(sheet_type);
                 WriteData(template, doc);
 
-                _sheet.Columns.AutoFit();
+                Sheet.Columns.AutoFit();
             }
         }
 #else
@@ -793,19 +802,19 @@ namespace LodgeiT
         public void WriteFirstRow(INode sheet_decl)
         {
             WriteString(new Pos { col = 'A', row = 1 }, "sheet type:");
-            //_sheet.Range["A1"].AddComment("blablabl\nablablabla");
+            //Sheet.Range["A1"].AddComment("blablabl\nablablabla");
             WriteString(new Pos { col = 'B', row = 1 }, sheet_decl.ToString());
         }
 
         /* required false: a table that isn't there is no error; individual is then null and the result true */
-        public bool ExtractRecordByTemplate(INode template, ref INode individual, bool required = true)
+        public bool ExtractRecordByTemplate(INode template, ref INode? individual, bool required = true)
         {
             var positions = GetPositions(template);
             C c = push("extract table at '{0}'", string.Join("' or '", positions));
 
             var map = new FieldMap();
             var unknown_fields = new List<INode>();
-            Pos pos = null;
+            Pos? pos = null;
             if (!HeadersMapping(template, positions, required, ref map, ref unknown_fields, ref pos))
                 return false;
             if (pos == null)
@@ -828,7 +837,7 @@ namespace LodgeiT
                 var individuals = new List<INode>();
                 do
                 {
-                    INode item = null;
+                    INode? item = null;
                     if (ExtractRecord(template, map, pos, item_offset, ref item, false))
                     {
                         if (item != null)
@@ -847,8 +856,10 @@ namespace LodgeiT
                 individual = Bn(_rg, "list");
                 Assert(_rg, individual, u("rdf:value"), rdf_list);
             }
+            if (individual == null)
+                throw new RdfTemplateError("No record was produced for template " + GetTitle(template));
             Assert(_rg, individual, u("excel:template"), template);
-            Assert(_g, individual, u("excel:has_sheet_name"), _sheet.Name.ToLiteral(_g));
+            Assert(_g, individual, u("excel:has_sheet_name"), Sheet.Name.ToLiteral(_g));
             if (unknown_fields.Count > 0)
                 Assert(_rg, individual, u("excel:has_unknown_fields"), _rg.AssertList(unknown_fields));
             c.pop();
@@ -872,7 +883,7 @@ namespace LodgeiT
         }
 
         /* table_pos: where the table was found (HeadersMapping) */
-        protected void AssertRecordPos(INode template, FieldMap cell_positions, Pos table_pos, ref INode record)
+        protected void AssertRecordPos(INode template, FieldMap cell_positions, Pos table_pos, INode record)
         {
             if (IsMulti(template))
             {
@@ -885,14 +896,14 @@ namespace LodgeiT
 
         protected bool ReadSubTemplates(INode template, ref Dictionary<INode, RdfSheetEntry> values)
         {
-            INode obj = null;
+            INode? obj = null;
             foreach (var field in GetFields(template))
             {
                 //string qdesc1 = null;
                 var field_templates = GetObjects(field, u("excel:template"));
                 if (field_templates.Any())
                 {
-                    INode field_template = null;
+                    INode field_template;
                     try
                     {
                         field_template = One(field_templates);
@@ -915,7 +926,7 @@ namespace LodgeiT
         }
 
 
-        protected bool ExtractRecord(INode template, FieldMap map, Pos table_pos, int item_offset, ref INode record, bool isRequired)
+        protected bool ExtractRecord(INode template, FieldMap map, Pos table_pos, int item_offset, ref INode? record, bool isRequired)
         {
             C c = push("ExtractRecord {0}", item_offset);
             var cls = GetClass(template);
@@ -957,14 +968,14 @@ namespace LodgeiT
             }
             record = Bn(_rg, "record");
             Assert(_rg, record, u("rdf:type"), cls);
-            AssertRecordPos(template, cell_positions, table_pos, ref record);
-            Assert(_g, record, u("excel:has_sheet_name"), _sheet.Name.ToLiteral(_g));
+            AssertRecordPos(template, cell_positions, table_pos, record);
+            Assert(_g, record, u("excel:has_sheet_name"), Sheet.Name.ToLiteral(_g));
             foreach (KeyValuePair<INode, RdfSheetEntry> entry in values)
             {
                 Assert(_rg, record, entry.Key, entry.Value._obj);
                 if (entry.Value._pos != null)
                     AssertPosFlat(entry.Value._obj, entry.Value._pos);
-                Assert(_g, entry.Value._obj, u("excel:has_sheet_name"), _sheet.Name.ToLiteral(_g));
+                Assert(_g, entry.Value._obj, u("excel:has_sheet_name"), Sheet.Name.ToLiteral(_g));
             }
             c.pop();
             return true;
@@ -977,7 +988,7 @@ namespace LodgeiT
             foreach (KeyValuePair<INode, Pos> mapping in cell_positions)
             {
                 INode field = mapping.Key;
-                INode obj = null;
+                INode? obj = null;
                 Pos pos = cell_positions[field];
                 IEnumerable<INode> types = GetObjects(field, "excel:type");
 
@@ -991,7 +1002,7 @@ namespace LodgeiT
                     values[GetPropertyUri(field)] = new RdfSheetEntry(AssertValue(_rg, obj), pos);
                 else if (!FieldIsOptional(field))
                 {
-                    ErrMsg("missing required field in " + _sheet.Name + " at " + pos.ToString() + ": " + FieldTitles(field).First());
+                    ErrMsg("missing required field in " + Sheet.Name + " at " + pos.ToString() + ": " + FieldTitles(field).First());
                     c.pop();
                     return false;
                 }
@@ -1012,7 +1023,7 @@ namespace LodgeiT
             else
                 return types.First();//todo shouldn't this use One?? Are there situations where there is more than one type specified but we want the first one always? Is this basically OneWithDefault?
         }
-        bool ReadCellAsType(Pos pos, INode field, IEnumerable<INode> types, ref INode obj)
+        bool ReadCellAsType(Pos pos, INode field, IEnumerable<INode> types, ref INode? obj)
         {
 
             INode type = DetermineTypeToReadCellAs(types);
@@ -1030,7 +1041,7 @@ namespace LodgeiT
             }
             else if (type.Equals(u("xsd:string")))
             {
-                string contents = null;
+                string contents = "";
                 CellReadingResult status = GetCellValueAsString(pos, ref contents);
                 if (status == CellReadingResult.Ok)
                     obj = contents.ToLiteral(_g);
@@ -1061,7 +1072,7 @@ namespace LodgeiT
             return true;
         }
 
-        public bool ReadOptionalInt(Pos pos, ref INode obj)
+        public bool ReadOptionalInt(Pos pos, ref INode? obj)
         /*
         return true if cell is empty
     set obj and return true on successful parse	
@@ -1088,13 +1099,13 @@ namespace LodgeiT
             }
             catch (System.FormatException e)
             {
-                ErrMsg("error reading integer number in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message);
+                ErrMsg("error reading integer number in " + Sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message);
                 throw new RdfTemplateError();
             }
 
 #else
             int result=123465789;
-            var rng = _sheet.Cell(pos.Cell);
+            var rng = Sheet.Cell(pos.Cell);
             
             string txt = GetCellValueAsString2(pos);
             if (txt == "")
@@ -1114,7 +1125,7 @@ namespace LodgeiT
             }
             catch (Exception e) when (e is InvalidCastException || e is FormatException || e is OverflowException)
             {
-                string message = "error reading integer number in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message;
+                string message = "error reading integer number in " + Sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message;
                 ErrMsg(message);
                 throw new RdfTemplateError(message);
             }
@@ -1126,7 +1137,7 @@ namespace LodgeiT
 
     
     
-    	private bool ReadOptionalDecimal(Pos pos, ref INode obj)
+        private bool ReadOptionalDecimal(Pos pos, ref INode? obj)
         /*
         return true if cell is empty
         set obj and return true on successful parse	
@@ -1150,13 +1161,13 @@ namespace LodgeiT
             }
             catch (System.FormatException e)
             {
-                ErrMsg("error reading decimal in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message);
+                ErrMsg("error reading decimal in " + Sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message);
                 throw new RdfTemplateError();
             }
 
 #else
             decimal result=12345678.9M;
-            var rng = _sheet.Cell(pos.Cell);
+            var rng = Sheet.Cell(pos.Cell);
 
             string txt = GetCellValueAsString2(pos);
             if (txt == "")
@@ -1168,7 +1179,7 @@ namespace LodgeiT
             }
             catch (Exception e) when (e is InvalidCastException || e is FormatException || e is OverflowException)
             {
-                string message = "error reading decimal in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt +
+                string message = "error reading decimal in " + Sheet.Name + " at " + pos.Cell + ", got: \"" + txt +
                                  "\", error: " + e.Message;
                 ErrMsg(message);
                 throw new RdfTemplateError(message);
@@ -1179,7 +1190,7 @@ namespace LodgeiT
 #endif
         } 
     
-    	private bool ReadOptionalDatetime(Pos pos, ref INode obj)
+        private bool ReadOptionalDatetime(Pos pos, ref INode? obj)
         /*
         return true if cell is empty
         set obj and return true on successful parse	
@@ -1212,7 +1223,7 @@ namespace LodgeiT
 #else
 			
 			obj = null;
-			IXLCell cell = _sheet.Cell(pos.Cell);		
+			IXLCell cell = Sheet.Cell(pos.Cell);
 			string txt = "";
 			txt = cell.GetString();
 			txt = txt.Trim();
@@ -1330,7 +1341,7 @@ namespace LodgeiT
 	    }
 
 
-    	private bool ReadOptionalDate(Pos pos, ref INode obj)
+        private bool ReadOptionalDate(Pos pos, ref INode? obj)
         /*
         return true if cell is empty
         set obj and return true on successful parse
@@ -1363,7 +1374,7 @@ namespace LodgeiT
 #else
 
 			obj = null;
-			IXLCell cell = _sheet.Cell(pos.Cell);
+			IXLCell cell = Sheet.Cell(pos.Cell);
 			string txt = "";
 			txt = cell.GetString();
 			txt = txt.Trim();
@@ -1444,7 +1455,7 @@ namespace LodgeiT
         public CellReadingResult GetCellValueAsString(Pos pos, ref string result)
         {
 #if !OOXML
-            Range rng = _sheet.get_Range(pos.Cell);
+            Range rng = Sheet.get_Range(pos.Cell);
             if (rng.Value2 != null)
                 result = Convert.ToString(rng.Value2);
             else
@@ -1456,7 +1467,7 @@ namespace LodgeiT
                 return CellReadingResult.Empty;
             return CellReadingResult.Ok;
 #else
-            if (_sheet.Cell(pos.Cell).TryGetValue(out result))
+            if (Sheet.Cell(pos.Cell).TryGetValue(out result))
             {
                 result = result.Trim();
                 if (result.Length == 0)
@@ -1465,7 +1476,7 @@ namespace LodgeiT
             }
             else
             {
-                ErrMsg("error in " + _sheet.Name + " " + pos.Cell);
+                ErrMsg("error in " + Sheet.Name + " " + pos.Cell);
                 return CellReadingResult.Error;
             }
 #endif
@@ -1489,7 +1500,7 @@ namespace LodgeiT
         {
             return GetObject(s, u("rdf:value"));
         }
-        private INode GetUriObj(Pos pos, INode field)
+        private INode? GetUriObj(Pos pos, INode field)
         {
 
             string contents = GetCellValueAsString2(pos);
@@ -1522,7 +1533,7 @@ namespace LodgeiT
         /*find a header of each field, produce a mapping from field to Pos. The table is looked for at each of
         positions in turn (see GetPositions); found is the first one where any header is found. When none is,
         that's an error if required, otherwise true with found left null.*/
-        protected bool HeadersMapping(INode template, List<Pos> positions, bool required, ref FieldMap result, ref List<INode> unknown_fields, ref Pos found)
+        protected bool HeadersMapping(INode template, List<Pos> positions, bool required, ref FieldMap result, ref List<INode> unknown_fields, ref Pos? found)
         {
             bool is_horiz = GetIsHorizontal(template);
             int nested_templates_count = 0;
@@ -1564,7 +1575,7 @@ namespace LodgeiT
                         if (!GetObjects(field, "excel:template").Any() &&
                             !FieldIsOptional(field) && !result.ContainsKey(field))
                         {
-                            ErrMsg("missing required header in " + _sheet.Name + ": " + FieldTitles(field).First());
+                            ErrMsg("missing required header in " + Sheet.Name + ": " + FieldTitles(field).First());
                             return false;
                         }
                     }
@@ -1575,7 +1586,7 @@ namespace LodgeiT
 
             if (!required)
                 return true;
-            string msg = "No headers found, for template \"" + GetTitle(template) + "\", sheet \"" + _sheet.Name + "\".\nexpected: ";
+            string msg = "No headers found, for template \"" + GetTitle(template) + "\", sheet \"" + Sheet.Name + "\".\nexpected: ";
             foreach (string i in expected_header_items)
                 msg += i + ", ";
             msg += "starting from " + string.Join(" or ", tried);
@@ -1623,13 +1634,13 @@ namespace LodgeiT
                     {
                         INode field = PseudoBn(_rg, "field");
                         unknown_fields.Add(field);
-                        INode header_cell_value = null;
+                        INode? header_cell_value = null;
                         if (!ReadCellAsType(
                                 pos2,
                                 u("excel:has_header_cell_value"), /*kinda dummy, fixme*/
                                 GetObjects(template, u("excel:unknown_fields_type")),
                                 ref header_cell_value
-                            ))
+                            ) || header_cell_value == null)
                             return false;
                         Assert(_g,
                             field,
@@ -1642,7 +1653,7 @@ namespace LodgeiT
             return true;
         }
 
-        void WriteData(INode template, INode doc)
+        void WriteData(INode template, INode? doc)
         {
             C c = push("WriteData {0}, {1}", template, doc);
             var pos = GetPos(template);
@@ -1708,7 +1719,7 @@ namespace LodgeiT
         
         void MakeDropdown(Pos pos, string validation_string)
         {
-            Debug.WriteLine(_sheet.Name + " " + pos.Cell + " Validation.Add:" + validation_string);
+            Debug.WriteLine(Sheet.Name + " " + pos.Cell + " Validation.Add:" + validation_string);
 #if !OOXML
             
             Cell(pos).Validation.Add(
@@ -1729,13 +1740,13 @@ namespace LodgeiT
             return string.Join(",", labels);
         }
 
-        void PopulateData(Pos pos, INode template, INode doc)
+        void PopulateData(Pos pos, INode template, INode? doc)
         {
             foreach (var field in GetFields(template))
             {
                 var prop = GetPropertyUri(field);
                 var field_template = GetObjects(field, "excel:template");
-                INode field_value = null;
+                INode? field_value = null;
                 if (doc != null)
                 {
                     var field_values = GetObjects(doc, prop);
@@ -1773,10 +1784,9 @@ namespace LodgeiT
                     WriteDecimal(pos, literal.AsDecimal());
                 else
                     WriteString(pos, literal.AsString());
-                INode format = MaybeGetObject(field_value, u("excel:suggested_display_format"));
-                IValuedNode format2 = format.AsValuedNode();
-                if (format2 != null)
-                    SetCellFormat(pos, format2.AsString());
+                var format = MaybeGetObject(field_value, u("excel:suggested_display_format"));
+                if (format != null)
+                    SetCellFormat(pos, format.AsValuedNode().AsString());
             }
             else
                 // it's an URI
@@ -1786,12 +1796,12 @@ namespace LodgeiT
 #if !OOXML
         Excel.Range Cell(Pos pos)
 		{
-			return _sheet.Range[pos.Cell];
+			return Sheet.Range[pos.Cell];
 		}
 #else
         IXLCell Cell(Pos pos)
         {
-            return _sheet.Cell(pos.Cell);
+            return Sheet.Cell(pos.Cell);
         }
 #endif
         void WriteDate(Pos pos, DateTime dt)
@@ -1799,7 +1809,7 @@ namespace LodgeiT
             var rng = Cell(pos);
             //rng.NumberFormat = "dd/mm/yyyy";
             rng.Value = dt;
-            Debug.WriteLine(_sheet.Name + " " + pos.Cell + " WriteDate:" + dt);
+            Debug.WriteLine(Sheet.Name + " " + pos.Cell + " WriteDate:" + dt);
         }
         void WriteDecimal(Pos pos, Decimal d)
         {
@@ -1810,19 +1820,19 @@ namespace LodgeiT
             rng.Style.NumberFormat.Format = "0.00";
 #endif
             rng.Value = d;
-            Debug.WriteLine(_sheet.Name + " " + pos.Cell + " WriteDecimal:" + d);
+            Debug.WriteLine(Sheet.Name + " " + pos.Cell + " WriteDecimal:" + d);
         }
         void WriteInteger(Pos pos, long i)
         {
             var rng = Cell(pos);
             rng.Value = i;
-            Debug.WriteLine(_sheet.Name + " " + pos.Cell + " WriteInteger:" + i);
+            Debug.WriteLine(Sheet.Name + " " + pos.Cell + " WriteInteger:" + i);
         }
         void WriteString(Pos pos, String s)
         {
             var rng = Cell(pos);
             rng.Value = s;
-            Debug.WriteLine(_sheet.Name + " " + pos.Cell + " WriteString:" + s);
+            Debug.WriteLine(Sheet.Name + " " + pos.Cell + " WriteString:" + s);
         }
 
         void SetCellFormat(Pos pos, String format)
@@ -1865,7 +1875,7 @@ namespace LodgeiT
             TemplateGenerator.AddBoldValueBorder(_sheet, pos.Cell, title);
 #else
             WriteString(pos, title);
-            _sheet.Cell(pos.Cell).Style
+            Sheet.Cell(pos.Cell).Style
 					   .Border.SetTopBorder(XLBorderStyleValues.Medium)
 					   .Border.SetRightBorder(XLBorderStyleValues.Medium)
 					   .Border.SetBottomBorder(XLBorderStyleValues.Medium)
@@ -1928,8 +1938,9 @@ namespace LodgeiT
         protected bool IsMulti(INode template)
         {
             C c = push("IsMulti {0}", template);
-            return GetObject(template, "excel:cardinality").Equals(u("excel:multi"));
+            bool result = GetObject(template, "excel:cardinality").Equals(u("excel:multi"));
             c.pop();
+            return result;
         }
         protected INode GetClass(INode template)
         {
@@ -1986,7 +1997,7 @@ namespace LodgeiT
         {
             return GetObject(subject, u(predicate));
         }
-        protected INode MaybeGetObject(INode subject, INode predicate)
+        protected INode? MaybeGetObject(INode subject, INode predicate)
         {
             var x = GetObjects(subject, predicate);
             if (x.Any())
@@ -2018,7 +2029,7 @@ namespace LodgeiT
 
         bool BoolObjectWithDefault(INode subj, INode pred, bool defa)
         {
-            INode node = MaybeGetObject(subj, pred);
+            var node = MaybeGetObject(subj, pred);
             if (node == null)
                 return defa;
             return node.AsValuedNode().AsSafeBoolean();
@@ -2083,7 +2094,7 @@ namespace LodgeiT
         }
 
 #else
-        private IXLWorksheet NewWorksheet(string sheet_name, bool isMulti)
+        private IXLWorksheet? NewWorksheet(string sheet_name, bool isMulti)
         {
             if (!isMulti && SheetByName(sheet_name) != null)
             {
@@ -2255,7 +2266,7 @@ namespace LodgeiT
         }
 #else
 
-        protected IXLWorksheet SheetByName(string name)
+        protected IXLWorksheet? SheetByName(string name)
         {
             foreach (IXLWorksheet sheet in _app.Worksheets)
                 if (name.Trim().ToLower() == sheet.Name.Trim().ToLower())

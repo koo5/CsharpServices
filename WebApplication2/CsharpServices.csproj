@@ -3,6 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
@@ -20,7 +21,6 @@
   <ItemGroup>
     <PackageReference Include="DocumentPartner.ClosedXML" Version="0.96.18-prerelease" />
     <PackageReference Include="dotNetRdf" Version="2.7.5" />
-    <PackageReference Include="Microsoft.AspNet.WebApi.Tracing" Version="5.2.9" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.0" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0" />

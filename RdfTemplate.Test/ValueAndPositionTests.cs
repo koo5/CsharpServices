@@ -44,11 +44,11 @@ public class ValueAndPositionTests
     public void SheetEntrySnapshotsPosition()
     {
         var position = new Pos { col = 'D', row = 9 };
-        var entry = new RdfSheetEntry(null!, position);
+        var entry = new RdfSheetEntry(new VDS.RDF.Graph().CreateBlankNode(), position);
         position.col++;
         position.row++;
         Assert.NotSame(position, entry._pos);
-        Assert.Equal("D9", entry._pos.Cell);
+        Assert.Equal("D9", Assert.IsType<Pos>(entry._pos).Cell);
     }
 
     [Theory]

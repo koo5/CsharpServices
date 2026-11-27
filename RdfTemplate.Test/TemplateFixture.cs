@@ -24,7 +24,7 @@ internal sealed class TemplateFixture : IDisposable
 
         """;
 
-    private readonly TextWriter? previousWriter = RdfTemplate.Tw;
+    private readonly TextWriter previousWriter = RdfTemplate.Tw;
     internal XLWorkbook Workbook { get; }
     internal RdfTemplate Template { get; }
     internal ITripleStore Store => Template.GraphsTripleStore();
@@ -92,8 +92,8 @@ internal sealed class TemplateFixture : IDisposable
     public void Dispose()
     {
         Workbook.Dispose();
-        RdfTemplate.Tw = previousWriter!;
-        C.root = null!;
-        C.current_context = null!;
+        RdfTemplate.Tw = previousWriter;
+        C.root = null;
+        C.current_context = null;
     }
 }

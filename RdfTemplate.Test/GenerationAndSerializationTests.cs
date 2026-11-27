@@ -10,6 +10,18 @@ namespace CsharpServices.Test;
 public class GenerationAndSerializationTests
 {
     [Fact]
+    public void GenerationReportsAnExistingWorksheetWithoutOverwritingIt()
+    {
+        using var f = new TemplateFixture();
+        var existing = f.Workbook.AddWorksheet("table");
+        existing.Cell("A1").Value = "Existing data";
+        Assert.False(f.Template.CreateSheetsFromTemplate(TemplateFixture.Schema()));
+        Assert.Contains("already exists", f.Template.Alerts);
+        Assert.Equal("Existing data", existing.Cell("A1").GetString());
+        Assert.Single(f.Workbook.Worksheets);
+    }
+
+    [Fact]
     public void GeneratesWorksheetHeadersAndExtractsValuesAfterSavingAndReopening()
     {
         using var f = new TemplateFixture();
