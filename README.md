@@ -1,26 +1,49 @@
 ## develop
 
-## windows 10
-### Visual Studio 2022 Community edition
+.NET 8 is required for the service and tests. Docker provides the SDK; no host
+installation is needed to run the suite.
 
+## tests
 
-## Ubuntu 22.04.2 LTS
-dotnet-sdk-7.0 needed.
+From this directory:
 
-snap dotnet sdk segfaults, use `https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu#register-the-microsoft-package-repository`
-at the time of writing, this is: (bash)
-```
-    5  declare repo_version=$(if command -v lsb_release &> /dev/null; then lsb_release -r -s; else grep -oP '(?<=^VERSION_ID=).+' /etc/os-release | tr -d '"'; fi)
-    6  wget https://packages.microsoft.com/config/ubuntu/$repo_version/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
-    7  sudo dpkg -i packages-microsoft-prod.deb
-    8  rm packages-microsoft-prod.deb
-    9  sudo apt update
-   10  sudo apt install dotnet-sdk-7.0
-   11  dotnet test
+```sh
+docker build --target test -t csharp-services-tests .
+docker run --rm csharp-services-tests
 ```
 
+Rebuild after editing source files. Dependency restoration is cached separately.
+The `test` target uses the same pinned .NET SDK image as the service build and
+returns a nonzero exit code if compilation or any test fails. The final runtime
+image remains the default Docker build target; it publishes only the service.
 
+Pass `dotnet test` options to select a configuration or subset:
 
+```sh
+docker run --rm csharp-services-tests --configuration Debug
+docker run --rm csharp-services-tests --configuration Release --filter FullyQualifiedName~TemplateLayoutTests
+```
+
+The xUnit suite in `RdfTemplate.Test` covers typed cell extraction, required fields
+and sheets, multi-record tables in both orientations, optional nested tables,
+alternative positions and source coordinates, worksheet generation, result
+rendering, and TriG serialization. It also parses the repository's RDF templates.
+Tests use in-memory workbooks and inline RDF fixtures, with a save/reopen test for
+the XLSX format. No running service, external calculator, or
+`CSHARPSERVICES_DATADIR` is needed. HTTP routes are not currently covered.
+
+Tests run serially because `RdfTemplate` shares static diagnostic state. New tests
+should use `TemplateFixture` to dispose workbooks and reset that state. Assert RDF
+values and graph equality rather than generated identifiers or serialization order.
+`scraps/TestProject2` is a historical experiment outside the solution.
+
+With a host .NET 8 SDK, the equivalent command is:
+
+```sh
+dotnet test RdfTemplate.sln --configuration Release
+```
+
+## running locally
 
 ```
 WebApplication2 (master) 

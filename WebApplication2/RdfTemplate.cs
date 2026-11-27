@@ -211,10 +211,18 @@ namespace LodgeiT
         public string Cell { get { return GetExcelColumnName() + row.ToString(); } }
         public override string ToString() { return Cell; }
         public Pos Clone() { return (Pos)MemberwiseClone(); }
-        /*fixme*/
         static public int ColFromString(string s)
         {
-            return s[0]; /*fixme*/
+            if (string.IsNullOrEmpty(s))
+                throw new ArgumentException("Excel column must not be empty", nameof(s));
+            int column = 0;
+            foreach (char c in s.ToUpperInvariant())
+            {
+                if (c < 'A' || c > 'Z')
+                    throw new ArgumentException("Invalid Excel column: " + s, nameof(s));
+                column = checked(column * 26 + c - 'A' + 1);
+            }
+            return checked('A' + column - 1);
         }
         public string GetExcelColumnName()
         /* https://stackoverflow.com/a/182924 */
@@ -789,17 +797,28 @@ namespace LodgeiT
             WriteString(new Pos { col = 'B', row = 1 }, sheet_decl.ToString());
         }
 
-        public bool ExtractRecordByTemplate(INode template, ref INode individual)
+        /* required false: a table that isn't there is no error; individual is then null and the result true */
+        public bool ExtractRecordByTemplate(INode template, ref INode individual, bool required = true)
         {
-            C c = push("extract table at '{0}'", GetPos(template).ToString());
+            var positions = GetPositions(template);
+            C c = push("extract table at '{0}'", string.Join("' or '", positions));
 
             var map = new FieldMap();
             var unknown_fields = new List<INode>();
-            if (!HeadersMapping(template, ref map, ref unknown_fields))
+            Pos pos = null;
+            if (!HeadersMapping(template, positions, required, ref map, ref unknown_fields, ref pos))
                 return false;
+            if (pos == null)
+            {
+                c.pop("optional table not found");
+                individual = null;
+                return true;
+            }
+            if (pos != positions[0])
+                c.log("table found at alternative position {0}", pos.ToString());
             if (!IsMulti(template))
             {
-                if (!ExtractRecord(template, map, 1, ref individual, true))
+                if (!ExtractRecord(template, map, pos, 1, ref individual, true))
                     return false;
             }
             else
@@ -810,7 +829,7 @@ namespace LodgeiT
                 do
                 {
                     INode item = null;
-                    if (ExtractRecord(template, map, item_offset, ref item, false))
+                    if (ExtractRecord(template, map, pos, item_offset, ref item, false))
                     {
                         if (item != null)
                         {
@@ -821,7 +840,7 @@ namespace LodgeiT
                             numEmptyRows++;
                     }
                     else
-                        numEmptyRows++;
+                        return false;
                     item_offset++;
                 } while (numEmptyRows < 5);
                 var rdf_list = _rg.AssertList(individuals);
@@ -852,7 +871,8 @@ namespace LodgeiT
             return cell_positions;
         }
 
-        protected void AssertRecordPos(INode template, FieldMap cell_positions, ref INode record)
+        /* table_pos: where the table was found (HeadersMapping) */
+        protected void AssertRecordPos(INode template, FieldMap cell_positions, Pos table_pos, ref INode record)
         {
             if (IsMulti(template))
             {
@@ -860,7 +880,7 @@ namespace LodgeiT
                     AssertPosFlat(record, cell_positions.First().Value);
             }
             else
-                AssertPosFlat(record, GetPos(template));
+                AssertPosFlat(record, table_pos);
         }
 
         protected bool ReadSubTemplates(INode template, ref Dictionary<INode, RdfSheetEntry> values)
@@ -882,7 +902,10 @@ namespace LodgeiT
                         ErrMsg(field.ToString() + " excel:template: " + ex.Message);
                         throw;
                     }
-                    if (!ExtractRecordByTemplate(field_template, ref obj))
+                    // a nested table is required unless its field says excel:optional true (not FieldIsOptional,
+                    // whose default is true); a missing optional table gives obj == null
+                    bool required = !BoolObjectWithDefault(field, u("excel:optional"), false);
+                    if (!ExtractRecordByTemplate(field_template, ref obj, required))
                         return false;
                     if (obj != null)
                         values[GetPropertyUri(field)] = new RdfSheetEntry(obj, null);
@@ -892,12 +915,21 @@ namespace LodgeiT
         }
 
 
-        protected bool ExtractRecord(INode template, FieldMap map, int item_offset, ref INode record, bool isRequired)
+        protected bool ExtractRecord(INode template, FieldMap map, Pos table_pos, int item_offset, ref INode record, bool isRequired)
         {
             C c = push("ExtractRecord {0}", item_offset);
             var cls = GetClass(template);
             var values = new Dictionary<INode, RdfSheetEntry>();
             var cell_positions = GetRecordCellPositions(template, map, item_offset);
+            // Empty rows separate/end a multi-record table, even when its fields
+            // are required. Partially populated rows must still be validated.
+            if (!isRequired && cell_positions.Count > 0 &&
+                cell_positions.Values.All(pos => GetCellValueAsString2(pos) == ""))
+            {
+                record = null;
+                c.pop("empty row");
+                return true;
+            }
             if (!ReadCellValues(cell_positions, ref values))
             {
                 c.pop();
@@ -921,11 +953,11 @@ namespace LodgeiT
                     //should throw here?
                 }
                 c.pop("no values");
-                return false;
+                return !isRequired;
             }
             record = Bn(_rg, "record");
             Assert(_rg, record, u("rdf:type"), cls);
-            AssertRecordPos(template, cell_positions, ref record);
+            AssertRecordPos(template, cell_positions, table_pos, ref record);
             Assert(_g, record, u("excel:has_sheet_name"), _sheet.Name.ToLiteral(_g));
             foreach (KeyValuePair<INode, RdfSheetEntry> entry in values)
             {
@@ -1080,10 +1112,11 @@ namespace LodgeiT
                 if (r != result)
 					throw new InvalidCastException("not an integer");
             }
-            catch (InvalidCastException e)
+            catch (Exception e) when (e is InvalidCastException || e is FormatException || e is OverflowException)
             {
-                ErrMsg("error reading integer number in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message);
-                throw new RdfTemplateError();
+                string message = "error reading integer number in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt + "\", error: " + e.Message;
+                ErrMsg(message);
+                throw new RdfTemplateError(message);
             }
 
             obj = result.ToLiteral(_g);
@@ -1133,11 +1166,12 @@ namespace LodgeiT
             {
                 result = (decimal)rng.GetDouble();
             }
-            catch (InvalidCastException e)
+            catch (Exception e) when (e is InvalidCastException || e is FormatException || e is OverflowException)
             {
-                ErrMsg("error reading decimal in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt +
-                       "\", error: " + e.Message);
-                throw new RdfTemplateError();
+                string message = "error reading decimal in " + _sheet.Name + " at " + pos.Cell + ", got: \"" + txt +
+                                 "\", error: " + e.Message;
+                ErrMsg(message);
+                throw new RdfTemplateError(message);
             }
             
             obj = result.ToLiteral(_g);
@@ -1485,13 +1519,12 @@ namespace LodgeiT
             }
         }
 
-        /*find a header of each field, produce a mapping from field to Pos*/
-        protected bool HeadersMapping(INode template, ref FieldMap result, ref List<INode> unknown_fields)
+        /*find a header of each field, produce a mapping from field to Pos. The table is looked for at each of
+        positions in turn (see GetPositions); found is the first one where any header is found. When none is,
+        that's an error if required, otherwise true with found left null.*/
+        protected bool HeadersMapping(INode template, List<Pos> positions, bool required, ref FieldMap result, ref List<INode> unknown_fields, ref Pos found)
         {
-            var pos = GetPos(template);
             bool is_horiz = GetIsHorizontal(template);
-            // skip the section title
-            pos.row += 1;
             int nested_templates_count = 0;
             var fields = GetFields(template);
             if (fields.Count() <= 0)
@@ -1513,7 +1546,47 @@ namespace LodgeiT
                 }
             }
 
+            var tried = new List<string>();
+            foreach (Pos position in positions)
+            {
+                var pos = position.Clone();
+                // skip the section title
+                pos.row += 1;
+                tried.Add(pos.Cell);
+                result.Clear();
+                unknown_fields.Clear();
+                if (!HeadersMappingAt(template, fields, is_horiz, pos, ref result, ref unknown_fields, ref nested_templates_count))
+                    return false;
+                if (nested_templates_count > 0 || result.Any())
+                {
+                    foreach (var field in fields)
+                    {
+                        if (!GetObjects(field, "excel:template").Any() &&
+                            !FieldIsOptional(field) && !result.ContainsKey(field))
+                        {
+                            ErrMsg("missing required header in " + _sheet.Name + ": " + FieldTitles(field).First());
+                            return false;
+                        }
+                    }
+                    found = position;
+                    return true;
+                }
+            }
 
+            if (!required)
+                return true;
+            string msg = "No headers found, for template \"" + GetTitle(template) + "\", sheet \"" + _sheet.Name + "\".\nexpected: ";
+            foreach (string i in expected_header_items)
+                msg += i + ", ";
+            msg += "starting from " + string.Join(" or ", tried);
+            ErrMsg(msg);
+            return false;
+        }
+
+        /* HeadersMapping's scan of one header row (or column, for a horizontal template) starting at pos. Returns
+        false only when reading a cell fails; finding no header is result left empty. */
+        protected bool HeadersMappingAt(INode template, IEnumerable<INode> fields, bool is_horiz, Pos pos, ref FieldMap result, ref List<INode> unknown_fields, ref int nested_templates_count)
+        {
             foreach (int item in Enumerable.Range(0, 100))//fixme
             {
                 Pos pos2 = pos.Clone();
@@ -1565,16 +1638,6 @@ namespace LodgeiT
                         result[field] = pos2;
                     }
                 }
-            }
-
-            if (nested_templates_count == 0 && !result.Any())
-            {
-                string msg = "No headers found, for template \"" + GetTitle(template) + "\", sheet \"" + _sheet.Name + "\".\nexpected: ";
-                foreach (string i in expected_header_items)
-                    msg += i + ", ";
-                msg += "starting from " + pos.Cell;
-                ErrMsg(msg);
-                return false;
             }
             return true;
         }
@@ -1811,16 +1874,31 @@ namespace LodgeiT
         }
 
 
+        /* excel:position, where a template's table is written (and read first) */
         protected Pos GetPos(INode subject)
         {
             var uri = MaybeGetObject(subject, u("excel:position"));
             if (uri == null)
                 return new Pos { col = 'A', row = 3 };
+            return PosFromNode(uri);
+        }
+        protected Pos PosFromNode(INode position)
+        {
             return new Pos
             {
-                col = Pos.ColFromString(One(GetObjects(uri, "excel:col")).AsValuedNode().AsString()),
-                row = int.Parse(One(GetObjects(uri, "excel:row")).AsValuedNode().AsString())
+                col = Pos.ColFromString(One(GetObjects(position, "excel:col")).AsValuedNode().AsString()),
+                row = int.Parse(One(GetObjects(position, "excel:row")).AsValuedNode().AsString())
             };
+        }
+        /* where reading a sheet looks for a template's table, in order: excel:position, then each item of
+        excel:alternative_positions (an rdf list), e.g. where an older version of the template put it */
+        protected List<Pos> GetPositions(INode template)
+        {
+            var r = new List<Pos> { GetPos(template) };
+            if (MaybeGetObject(template, u("excel:alternative_positions")) != null)
+                foreach (var position in GetListItems(template, "excel:alternative_positions"))
+                    r.Add(PosFromNode(position));
+            return r;
         }
         protected void AssertPosFlat(INode subject, Pos pos)
         {

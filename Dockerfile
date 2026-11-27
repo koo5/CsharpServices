@@ -1,10 +1,22 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0.426@sha256:738f72aff955d5c5690e06b6fc8ecd1b90ead564099a257ac528ff720b8da85f AS test
+WORKDIR /App
+
+# Restore separately so source-only edits reuse the dependency layer.
+COPY WebApplication2/CsharpServices.csproj WebApplication2/
+COPY RdfTemplate.Test/CsharpServices.Test.csproj RdfTemplate.Test/
+COPY RdfTemplate.sln ./
+RUN dotnet restore RdfTemplate.sln
+COPY . ./
+ENTRYPOINT ["dotnet", "test", "RdfTemplate.sln", "--no-restore"]
+CMD ["--configuration", "Release"]
+
 FROM mcr.microsoft.com/dotnet/sdk:8.0.426@sha256:738f72aff955d5c5690e06b6fc8ecd1b90ead564099a257ac528ff720b8da85f AS build-env
 WORKDIR /App
 
 COPY . ./
-RUN dotnet restore
+RUN dotnet restore WebApplication2/CsharpServices.csproj
 
-RUN dotnet publish -c Release -o out
+RUN dotnet publish WebApplication2/CsharpServices.csproj --no-restore -c Release -o out
 
 
 
