@@ -1620,7 +1620,7 @@ namespace LodgeiT
                         nested_templates_count++;
                         continue;
                     }
-                    var titles = FieldTitles(field);
+                    var titles = FieldTitlesForReading(field);
                     if (titles.Contains(sKey, StringComparer.OrdinalIgnoreCase))
                     {
                         result[field] = pos2;
@@ -2046,6 +2046,16 @@ namespace LodgeiT
              * 	*/
             return GetLabels(GetPropertyUri(field));
             //return new List<string>() { GetPropertyUri(field).ToString() };
+        }
+        /* the titles a column header is recognised by when reading a sheet: FieldTitles, then each
+        excel:alternative_title of the property (a heading that older workbooks used). Writing a sheet doesn't
+        use these: its headers are FieldTitles(field).First(). */
+        protected IEnumerable<string> FieldTitlesForReading(INode field)
+        {
+            var titles = FieldTitles(field).ToList();
+            foreach (var title in GetObjects(GetPropertyUri(field), u("excel:alternative_title")))
+                titles.Add(title.AsValuedNode().AsString());
+            return titles;
         }
         protected INode PseudoBn(IGraph g, string id_base)
         {

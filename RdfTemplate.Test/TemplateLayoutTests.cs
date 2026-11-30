@@ -149,4 +149,41 @@ public class TemplateLayoutTests
         Assert.Single(f.Objects(f.Record, TemplateFixture.TestNamespace + "child"));
         Assert.Empty(f.Objects(f.Record, TemplateFixture.TestNamespace + "otherChild"));
     }
+
+    private const string AlternativeTitle = """t:name excel:alternative_title "Old name".""";
+
+    [Theory]
+    [InlineData("Old name")]
+    [InlineData("old NAME")]
+    [InlineData("Name")]
+    public void ReadsColumnHeadedByAlternativeTitleOrRegularTitle(string header)
+    {
+        using var f = new TemplateFixture();
+        var sheet = f.AddSheet();
+        sheet.Cell("A4").Value = header;
+        sheet.Cell("B4").Value = "Legacy account";
+        Assert.True(f.Extract(TemplateFixture.Schema(fields: "t:nameField", extra: AlternativeTitle)), f.Template.Alerts);
+        Assert.Equal("Legacy account", f.Value(f.Record, "name").AsValuedNode().AsString());
+    }
+
+    [Fact]
+    public void AlternativeTitleIsNotUsedWithoutTheDeclaration()
+    {
+        using var f = new TemplateFixture();
+        var sheet = f.AddSheet();
+        sheet.Cell("A4").Value = "Old name";
+        sheet.Cell("B4").Value = "Legacy account";
+        Assert.False(f.Extract(TemplateFixture.Schema(fields: "t:nameField")));
+        Assert.Contains("No headers found", f.Template.Alerts);
+    }
+
+    [Fact]
+    public void GenerationNeverWritesAlternativeTitle()
+    {
+        using var f = new TemplateFixture();
+        Assert.True(f.Template.CreateSheetsFromTemplate(TemplateFixture.Schema(extra: AlternativeTitle)), f.Template.Alerts);
+        var sheet = Assert.Single(f.Workbook.Worksheets);
+        Assert.DoesNotContain(sheet.CellsUsed(), cell => cell.GetString() == "Old name");
+        Assert.Contains(sheet.CellsUsed(), cell => cell.GetString() == "Amount");
+    }
 }
