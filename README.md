@@ -8,9 +8,13 @@ installation is needed to run the suite.
 From this directory:
 
 ```sh
-docker build --target test -t csharp-services-tests .
+docker build --target test --build-context static=../static -t csharp-services-tests .
 docker run --rm csharp-services-tests
 ```
+
+`--build-context static=../static` gives the tests the stack's templates,
+accounts-assessor's `sources/static/RdfTemplates.n3` (this repo is its submodule at
+`sources/CsharpServices`). There is no copy of the templates in this repo.
 
 Rebuild after editing source files. Dependency restoration is cached separately.
 The `test` target uses the same pinned .NET SDK image as the service build and
@@ -28,7 +32,7 @@ docker run --rm csharp-services-tests --configuration Release --filter FullyQual
 The xUnit suite in `RdfTemplate.Test` covers typed cell extraction, required fields
 and sheets, multi-record tables in both orientations, optional nested tables,
 alternative positions and source coordinates, worksheet generation, result
-rendering, and TriG serialization. It also parses the repository's RDF templates.
+rendering, and TriG serialization. It also parses the stack's RDF templates.
 Tests use in-memory workbooks and inline RDF fixtures, with a save/reopen test for
 the XLSX format. No running service, external calculator, or
 `CSHARPSERVICES_DATADIR` is needed. HTTP routes are not currently covered.
@@ -54,7 +58,7 @@ exception exits with status 1.
 
 ```
 WebApplication2 (master) 
->> CSHARPSERVICES_DATADIR=../data/ dotnet run -v 5
+>> CSHARPSERVICES_DATADIR=../../static/ dotnet run -v 5
 ....
 >> curl -L -S --fail --max-time 320  --header 'Content-Type: application/json' --data '{"root":"ic_ui:investment_calculator_sheets", "input_fn":"/home/koom/repos/lodgeit-labs/accounts-assessor/0/accounts-assessor/sources/CsharpServices/data/empty IC template.xlsx", "output_fn":"nnnnnnnnn"}' http://robust10.local:17789/xlsx_to_rdf
 {"result":"ok","error":null}⏎                                                                                                            

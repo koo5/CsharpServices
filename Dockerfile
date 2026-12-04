@@ -7,6 +7,9 @@ COPY RdfTemplate.Test/CsharpServices.Test.csproj RdfTemplate.Test/
 COPY RdfTemplate.sln ./
 RUN dotnet restore RdfTemplate.sln
 COPY . ./
+# The tests parse the stack's templates, at ../../static/ from the test project: pass accounts-assessor's sources/static as
+# the build context "static" (see README.md).
+COPY --from=static RdfTemplates.n3 /static/RdfTemplates.n3
 ENTRYPOINT ["dotnet", "test", "RdfTemplate.sln", "--no-restore"]
 CMD ["--configuration", "Release"]
 
