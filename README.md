@@ -1,6 +1,6 @@
 ## develop
 
-.NET 8 is required for the service and tests. Docker provides the SDK; no host
+.NET 10 is required for the service and tests. Docker provides the SDK; no host
 installation is needed to run the suite.
 
 ## tests
@@ -38,13 +38,19 @@ should use `TemplateFixture` to dispose workbooks and reset that state. Assert R
 values and graph equality rather than generated identifiers or serialization order.
 `scraps/TestProject2` is a historical experiment outside the solution.
 
-With a host .NET 8 SDK, the equivalent command is:
+With a host .NET 10 SDK, the equivalent command is:
 
 ```sh
 dotnet test RdfTemplate.sln --configuration Release
 ```
 
 ## running locally
+
+Each conversion endpoint runs in a fresh process. To invoke a conversion directly,
+pass `--convert` and the endpoint name without its leading slash to the published
+binary. Send the HTTP request JSON on stdin and close stdin. The process writes
+the same `result`/`error` JSON on stdout and diagnostics on stderr. A conversion
+exception exits with status 1.
 
 ```
 WebApplication2 (master) 

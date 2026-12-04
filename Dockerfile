@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:8.0.426@sha256:738f72aff955d5c5690e06b6fc8ecd1b90ead564099a257ac528ff720b8da85f AS test
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS test
 WORKDIR /App
 
 # Restore separately so source-only edits reuse the dependency layer.
@@ -10,7 +10,7 @@ COPY . ./
 ENTRYPOINT ["dotnet", "test", "RdfTemplate.sln", "--no-restore"]
 CMD ["--configuration", "Release"]
 
-FROM mcr.microsoft.com/dotnet/sdk:8.0.426@sha256:738f72aff955d5c5690e06b6fc8ecd1b90ead564099a257ac528ff720b8da85f AS build-env
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build-env
 WORKDIR /App
 
 COPY . ./
@@ -21,9 +21,9 @@ RUN dotnet publish WebApplication2/CsharpServices.csproj --no-restore -c Release
 
 
 # Build runtime image
-FROM mcr.microsoft.com/dotnet/aspnet:8.0.32@sha256:74a1d7c07211a7e8a2e35ff3c70ed8e4e1d6451a1ff7cf7bdf526f9eafa23023
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5
 
-RUN mkdir /tmp; chmod 1777 /tmp
+RUN mkdir -p /tmp && chmod 1777 /tmp
 RUN apt update; apt install -y curl fonts-noto-core
 
 
@@ -32,7 +32,10 @@ COPY --from=build-env /App/out .
 
 ARG uid=1000
 ARG gid=1000
-RUN groupadd -g $gid myuser && useradd -lm -u $uid -g $gid myuser
+# Ubuntu 24.04 reserves UID/GID 1000 for its default user.
+RUN userdel --remove ubuntu \
+    && groupadd -g "$gid" myuser \
+    && useradd -lm -u "$uid" -g "$gid" myuser
 
 VOLUME /app/server_root/tmp
 USER myuser

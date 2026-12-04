@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <GarbageCollectionAdaptationMode>1</GarbageCollectionAdaptationMode>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -21,9 +22,11 @@
   <ItemGroup>
     <PackageReference Include="DocumentPartner.ClosedXML" Version="0.96.18-prerelease" />
     <PackageReference Include="dotNetRdf" Version="2.7.5" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.0" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0" />
+    <!-- Patched transitive dependencies of dotNetRdf and DocumentPartner.ClosedXML. -->
+    <PackageReference Include="AngleSharp" Version="1.7.3" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
+    <PackageReference Include="System.Drawing.Common" Version="5.0.3" />
   </ItemGroup>
 
 </Project>
